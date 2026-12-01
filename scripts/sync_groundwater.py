@@ -439,6 +439,104 @@ def sync_dashboard(endpoint, api_key, dashboard_path, expected_dashboard_id):
     return result
 
 
+def build_dashboard(endpoint, api_key, template_path, dashboard_title="Grundwasser_Berlin"):
+    path = Path(template_path)
+    try:
+        template = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise RuntimeError(f"Dashboard template not found: {path}") from None
+    except (OSError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"Could not read dashboard template {path}: {error}") from None
+
+    if not api_key:
+        raise RuntimeError("THINGSBOARD_API_KEY is missing")
+
+    if not endpoint.startswith(("https://", "http://")):
+        raise RuntimeError("THINGSBOARD_URL is missing or invalid")
+    existing = find_dashboards(endpoint, api_key, dashboard_title)
+    if any(item["title"].lower() == dashboard_title.lower() for item in existing):
+        raise RuntimeError(f"Refusing to build duplicate dashboard title: {dashboard_title}")
+
+    shell = {
+        "title": dashboard_title,
+        "name": dashboard_title,
+        "configuration": {
+            "description": "",
+            "widgets": {},
+            "states": {
+                "default": {
+                    "name": dashboard_title,
+                    "root": True,
+                    "layouts": {
+                        "main": {
+                            "widgets": {},
+                            "gridSettings": {
+                                "layoutType": "default",
+                                "backgroundColor": "#eeeeee",
+                                "columns": 24,
+                                "margin": 10,
+                                "outerMargin": True,
+                                "backgroundSizeMode": "100%",
+                            },
+                        }
+                    },
+                }
+            },
+            "entityAliases": {},
+            "filters": {},
+            "timewindow": {"realtime": {"realtimeType": 0}, "aggregation": {"type": "NONE", "limit": 50000}},
+            "settings": {"showTitle": True, "showDashboardTimewindow": True, "toolbarAlwaysOpen": True},
+        },
+    }
+
+    headers = {
+        "Content-Type": "application/json",
+        "X-Authorization": f"ApiKey {api_key}",
+    }
+    create_request = Request(
+        f"{endpoint}/api/dashboard",
+        data=json.dumps(shell, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urlopen(create_request, timeout=REQUEST_TIMEOUT) as response:
+            if not 200 <= response.status < 300:
+                raise RuntimeError(f"ThingsBoard dashboard creation returned HTTP {response.status}")
+            created = json.loads(response.read().decode("utf-8"))
+    except HTTPError as error:
+        raise RuntimeError(f"ThingsBoard dashboard creation failed with HTTP {error.code}") from None
+    except URLError as error:
+        raise RuntimeError(f"Could not reach ThingsBoard dashboard API ({type(error.reason).__name__})") from None
+
+    created_id = created.get("id", {}).get("id")
+    if not created_id:
+        raise RuntimeError("ThingsBoard did not return a dashboard ID")
+
+    template["id"] = {"entityType": "DASHBOARD", "id": created_id}
+    template["title"] = dashboard_title
+    template["name"] = dashboard_title
+
+    sync_request = Request(
+        f"{endpoint}/api/dashboard",
+        data=json.dumps(template, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urlopen(sync_request, timeout=REQUEST_TIMEOUT) as response:
+            if not 200 <= response.status < 300:
+                raise RuntimeError(f"ThingsBoard dashboard template sync returned HTTP {response.status}")
+            result = json.loads(response.read().decode("utf-8"))
+    except HTTPError as error:
+        raise RuntimeError(f"ThingsBoard dashboard template sync failed with HTTP {error.code}") from None
+    except URLError as error:
+        raise RuntimeError(f"Could not reach ThingsBoard dashboard API ({type(error.reason).__name__})") from None
+
+    print(f"Dashboard built: {dashboard_title} ({created_id})")
+    return result
+
+
 def save_history(data_path, series_data):
     save_json(
         data_path,
@@ -450,9 +548,9 @@ def save_history(data_path, series_data):
 
 
 def main():
-    if len(sys.argv) != 5 or sys.argv[1] not in {"fetch", "upload", "check-api", "sync-dashboard"}:
+    if len(sys.argv) != 5 or sys.argv[1] not in {"fetch", "upload", "check-api", "sync-dashboard", "build-dashboard"}:
         raise RuntimeError(
-            "Usage: sync_groundwater.py <fetch|upload|check-api|sync-dashboard> "
+            "Usage: sync_groundwater.py <fetch|upload|check-api|sync-dashboard|build-dashboard> "
             "<state-path> <data-path> <series-config-path>"
         )
     mode, state_path, data_path, config_path = sys.argv[1:]
@@ -496,6 +594,18 @@ def main():
             os.environ.get("THINGSBOARD_API_KEY", ""),
             "thingsboard/dashboard.json",
             "9ba9c130-e284-11f1-a2b8-99b86090d117",
+        )
+        return
+
+    if mode == "build-dashboard":
+        endpoint = os.environ.get("THINGSBOARD_URL", "").rstrip("/")
+        if not endpoint.startswith(("https://", "http://")):
+            raise RuntimeError("THINGSBOARD_URL is missing or invalid")
+        build_dashboard(
+            endpoint,
+            os.environ.get("THINGSBOARD_API_KEY", ""),
+            "thingsboard/dashboard.json",
+            os.environ.get("THINGSBOARD_NEW_DASHBOARD_TITLE", "Grundwasser_Berlin_Nachbau"),
         )
         return
 

@@ -10,6 +10,17 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+    inputs:
+      build_dashboard:
+        description: "Create a new HTML-based dashboard copy"
+        required: true
+        default: false
+        type: boolean
+      dashboard_title:
+        description: "Title for the newly built dashboard"
+        required: false
+        default: "Grundwasser_Berlin_Nachbau"
+        type: string
 
 permissions:
   contents: write
@@ -92,3 +103,11 @@ jobs:
           THINGSBOARD_URL: ${{ vars.THINGSBOARD_URL }}
           THINGSBOARD_API_KEY: ${{ secrets.THINGSBOARD_API_KEY }}
         run: python scripts/sync_groundwater.py sync-dashboard groundwater-sync-state.json groundwater-data.json measurement-series.json
+
+      - name: Build HTML-based dashboard copy
+        if: ${{ inputs.build_dashboard == true }}
+        env:
+          THINGSBOARD_URL: ${{ vars.THINGSBOARD_URL }}
+          THINGSBOARD_API_KEY: ${{ secrets.THINGSBOARD_API_KEY }}
+          THINGSBOARD_NEW_DASHBOARD_TITLE: ${{ inputs.dashboard_title }}
+        run: python scripts/sync_groundwater.py build-dashboard groundwater-sync-state.json groundwater-data.json measurement-series.json

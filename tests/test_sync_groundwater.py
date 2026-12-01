@@ -18,6 +18,7 @@ from scripts.sync_groundwater import (
     save_history,
     sync_dashboard,
     upload_batch,
+    build_dashboard,
 )
 
 
@@ -321,6 +322,43 @@ class ParseMeasurementsTests(unittest.TestCase):
         self.assertEqual(request.get_method(), "POST")
         self.assertEqual(request.full_url, "https://eu.thingsboard.cloud/api/dashboard")
         self.assertEqual(request.headers["X-authorization"], "ApiKey secret-api-key")
+
+    @patch("scripts.sync_groundwater.urlopen")
+    def test_builds_dashboard_from_template(self, mock_urlopen):
+        lookup_response = Mock(status=200, read=Mock(return_value=b'{"data":[]}'))
+        create_response = Mock(status=200, read=Mock(return_value=b'{"title":"Grundwasser_Berlin_Nachbau","id":{"id":"new-dashboard-123"}}'))
+        sync_response = Mock(status=200, read=Mock(return_value=b'{"title":"Grundwasser_Berlin_Nachbau","id":{"id":"new-dashboard-123"}}'))
+        mock_urlopen.side_effect = [
+            Mock(__enter__=Mock(return_value=lookup_response), __exit__=Mock(return_value=False)),
+            Mock(__enter__=Mock(return_value=create_response), __exit__=Mock(return_value=False)),
+            Mock(__enter__=Mock(return_value=sync_response), __exit__=Mock(return_value=False)),
+        ]
+
+        with TemporaryDirectory() as directory:
+            dashboard_path = Path(directory) / "dashboard.json"
+            dashboard_path.write_text(json.dumps({
+                "configuration": {
+                    "widgets": {},
+                    "states": {},
+                    "entityAliases": {},
+                }
+            }), encoding="utf-8")
+
+            result = build_dashboard(
+                "https://eu.thingsboard.cloud",
+                "secret-api-key",
+                dashboard_path,
+                "Grundwasser_Berlin_Nachbau",
+            )
+
+        lookup_request, create_request, sync_request = [call.args[0] for call in mock_urlopen.call_args_list]
+        self.assertEqual(result["title"], "Grundwasser_Berlin_Nachbau")
+        self.assertEqual(create_request.get_method(), "POST")
+        self.assertEqual(sync_request.get_method(), "POST")
+        first_payload = json.loads(create_request.data)
+        second_payload = json.loads(sync_request.data)
+        self.assertEqual(first_payload["configuration"]["widgets"], {})
+        self.assertEqual(second_payload["id"]["id"], "new-dashboard-123")
 
 
 if __name__ == "__main__":
