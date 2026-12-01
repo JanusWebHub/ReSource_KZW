@@ -398,6 +398,47 @@ def inspect_dashboard(endpoint, api_key, dashboard_id, export_path=None):
     return payload
 
 
+def sync_dashboard(endpoint, api_key, dashboard_path, expected_dashboard_id):
+    path = Path(dashboard_path)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise RuntimeError(f"Dashboard configuration not found: {path}") from None
+    except (OSError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"Could not read dashboard configuration {path}: {error}") from None
+
+    dashboard_id = payload.get("id", {}).get("id")
+    if dashboard_id != expected_dashboard_id:
+        raise RuntimeError(
+            f"Refusing dashboard sync: JSON ID {dashboard_id} does not match {expected_dashboard_id}"
+        )
+
+    request = Request(
+        f"{endpoint}/api/dashboard",
+        data=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "X-Authorization": f"ApiKey {api_key}",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+            if not 200 <= response.status < 300:
+                raise RuntimeError(f"ThingsBoard dashboard update returned HTTP {response.status}")
+            result = json.loads(response.read().decode("utf-8"))
+    except HTTPError as error:
+        raise RuntimeError(f"ThingsBoard dashboard update failed with HTTP {error.code}") from None
+    except URLError as error:
+        raise RuntimeError(f"Could not reach ThingsBoard dashboard API ({type(error.reason).__name__})") from None
+
+    print(
+        f"Dashboard synchronized: {result.get('title', payload.get('title', 'unknown'))} "
+        f"({dashboard_id})"
+    )
+    return result
+
+
 def save_history(data_path, series_data):
     save_json(
         data_path,
@@ -409,9 +450,9 @@ def save_history(data_path, series_data):
 
 
 def main():
-    if len(sys.argv) != 5 or sys.argv[1] not in {"fetch", "upload", "check-api"}:
+    if len(sys.argv) != 5 or sys.argv[1] not in {"fetch", "upload", "check-api", "sync-dashboard"}:
         raise RuntimeError(
-            "Usage: sync_groundwater.py <fetch|upload|check-api> "
+            "Usage: sync_groundwater.py <fetch|upload|check-api|sync-dashboard> "
             "<state-path> <data-path> <series-config-path>"
         )
     mode, state_path, data_path, config_path = sys.argv[1:]
@@ -445,6 +486,18 @@ def main():
         raise RuntimeError("No measurement series configured")
     state = load_state(state_path)
     today = datetime.now(timezone.utc).strftime("%d.%m.%Y")
+
+    if mode == "sync-dashboard":
+        endpoint = os.environ.get("THINGSBOARD_URL", "").rstrip("/")
+        if not endpoint.startswith(("https://", "http://")):
+            raise RuntimeError("THINGSBOARD_URL is missing or invalid")
+        sync_dashboard(
+            endpoint,
+            os.environ.get("THINGSBOARD_API_KEY", ""),
+            "thingsboard/dashboard.json",
+            "9ba9c130-e284-11f1-a2b8-99b86090d117",
+        )
+        return
 
     if mode == "fetch":
         existing_data = load_json(data_path, {"series": []})

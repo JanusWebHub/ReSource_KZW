@@ -86,3 +86,9 @@ jobs:
             echo "Could not publish ThingsBoard upload cursor after 3 attempts" >&2
             exit 1
           fi
+
+      - name: Synchronize existing Grundwasser_Berlin dashboard
+        env:
+          THINGSBOARD_URL: ${{ vars.THINGSBOARD_URL }}
+          THINGSBOARD_API_KEY: ${{ secrets.THINGSBOARD_API_KEY }}
+        run: python scripts/sync_groundwater.py sync-dashboard groundwater-sync-state.json groundwater-data.json measurement-series.json

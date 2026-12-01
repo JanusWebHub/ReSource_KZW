@@ -3,6 +3,7 @@ import unittest
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
@@ -15,6 +16,7 @@ from scripts.sync_groundwater import (
     inspect_dashboard,
     parse_measurements,
     save_history,
+    sync_dashboard,
     upload_batch,
 )
 
@@ -287,6 +289,37 @@ class ParseMeasurementsTests(unittest.TestCase):
         request = mock_urlopen.call_args.args[0]
         self.assertEqual(dashboard["title"], "Grundwasser_Berlin")
         self.assertIn("/api/dashboard/9ba9c130-e284-11f1-a2b8-99b86090d117", request.full_url)
+        self.assertEqual(request.headers["X-authorization"], "ApiKey secret-api-key")
+
+    @patch("scripts.sync_groundwater.urlopen")
+    def test_syncs_only_existing_dashboard_id(self, mock_urlopen):
+        response = Mock()
+        response.__enter__ = Mock(return_value=Mock(
+            status=200,
+            read=Mock(return_value=b'{"title":"Grundwasser_Berlin","id":{"id":"9ba9c130-e284-11f1-a2b8-99b86090d117"}}'),
+        ))
+        response.__exit__ = Mock(return_value=False)
+        mock_urlopen.return_value = response
+
+        with TemporaryDirectory() as directory:
+            dashboard_path = Path(directory) / "dashboard.json"
+            dashboard_path.write_text(json.dumps({
+                "title": "Grundwasser_Berlin",
+                "id": {"entityType": "DASHBOARD", "id": "9ba9c130-e284-11f1-a2b8-99b86090d117"},
+                "configuration": {},
+            }), encoding="utf-8")
+
+            result = sync_dashboard(
+                "https://eu.thingsboard.cloud",
+                "secret-api-key",
+                dashboard_path,
+                "9ba9c130-e284-11f1-a2b8-99b86090d117",
+            )
+
+        request = mock_urlopen.call_args.args[0]
+        self.assertEqual(result["title"], "Grundwasser_Berlin")
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.full_url, "https://eu.thingsboard.cloud/api/dashboard")
         self.assertEqual(request.headers["X-authorization"], "ApiKey secret-api-key")
 
 
