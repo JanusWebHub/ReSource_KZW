@@ -720,6 +720,7 @@ def main():
         ]
         if len(exact_matches) == 1:
             inspect_device_telemetry(endpoint, api_key, exact_matches[0])
+            inspect_telemetry_range(endpoint, api_key, exact_matches[0])
         elif not exact_matches:
             print("Could not confirm exact device Messstelle 1 (Reinickendorf).")
         else:
@@ -848,6 +849,42 @@ def main():
                 )
             else:
                 print(f"No ThingsBoard backlog for {series['id']}.")
+
+
+def inspect_telemetry_range(endpoint, api_key, device):
+    now = int(time.time() * 1000)
+    parameters = urlencode({
+        "keys": "groundwater_level",
+        "startTs": 0,
+        "endTs": now,
+        "limit": 100,
+        "agg": "NONE",
+        "orderBy": "DESC",
+    })
+    request = Request(
+        f"{endpoint}/api/plugins/telemetry/DEVICE/{device['id']}/values/timeseries?{parameters}",
+        headers={"X-Authorization": f"ApiKey {api_key}"},
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+            if not 200 <= response.status < 300:
+                raise RuntimeError(f"ThingsBoard telemetry range lookup returned HTTP {response.status}")
+            payload = json.loads(response.read().decode("utf-8"))
+    except HTTPError as error:
+        raise RuntimeError(f"ThingsBoard telemetry range lookup failed with HTTP {error.code}") from None
+    except URLError as error:
+        raise RuntimeError(f"Could not reach ThingsBoard telemetry range API ({type(error.reason).__name__})") from None
+
+    values = payload.get("groundwater_level", [])
+    if not values:
+        print("ThingsBoard groundwater_level range: no data")
+        return
+    timestamps = [item["ts"] for item in values]
+    print(
+        f"ThingsBoard groundwater_level range: {len(values)} recent point(s); "
+        f"latest {max(timestamps)} ms, oldest returned {min(timestamps)} ms"
+    )
 
 
 if __name__ == "__main__":

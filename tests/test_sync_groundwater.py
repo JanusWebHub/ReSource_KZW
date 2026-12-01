@@ -14,6 +14,7 @@ from scripts.sync_groundwater import (
     get_csv,
     inspect_device_telemetry,
     inspect_dashboard,
+    inspect_telemetry_range,
     parse_measurements,
     save_history,
     sync_dashboard,
@@ -400,6 +401,28 @@ class ParseMeasurementsTests(unittest.TestCase):
         self.assertEqual(alias["filter"]["singleEntity"]["id"], "device-123")
         self.assertEqual(configuration["timewindow"]["history"]["timewindowMs"], 31536000000 * 73)
         self.assertEqual(template["configuration"]["widgets"]["chart"]["config"]["timewindow"]["aggregation"]["type"], "NONE")
+
+    @patch("scripts.sync_groundwater.urlopen")
+    def test_inspects_telemetry_range_read_only(self, mock_urlopen):
+        response = Mock()
+        response.__enter__ = Mock(return_value=Mock(
+            status=200,
+            read=Mock(return_value=b'{"groundwater_level":[{"ts":1794182400000,"value":33.99},{"ts":1794096000000,"value":34.0}]}'),
+        ))
+        response.__exit__ = Mock(return_value=False)
+        mock_urlopen.return_value = response
+
+        inspect_telemetry_range(
+            "https://eu.thingsboard.cloud",
+            "secret-api-key",
+            {"name":"Messstelle 1 (Reinickendorf)", "id":"new-device-123"},
+        )
+
+        request = mock_urlopen.call_args.args[0]
+        self.assertIn("/values/timeseries?", request.full_url)
+        self.assertIn("agg=NONE", request.full_url)
+        self.assertIn("keys=groundwater_level", request.full_url)
+        self.assertEqual(request.headers["X-authorization"], "ApiKey secret-api-key")
 
 
 if __name__ == "__main__":
