@@ -19,6 +19,7 @@ from scripts.sync_groundwater import (
     sync_dashboard,
     upload_batch,
     build_dashboard,
+    prepare_html_template,
 )
 
 
@@ -349,6 +350,7 @@ class ParseMeasurementsTests(unittest.TestCase):
                 "secret-api-key",
                 dashboard_path,
                 "Grundwasser_Berlin_Nachbau",
+                None,
             )
 
         lookup_request, create_request, sync_request = [call.args[0] for call in mock_urlopen.call_args_list]
@@ -359,6 +361,32 @@ class ParseMeasurementsTests(unittest.TestCase):
         second_payload = json.loads(sync_request.data)
         self.assertEqual(first_payload["configuration"]["widgets"], {})
         self.assertEqual(second_payload["id"]["id"], "new-dashboard-123")
+
+    @patch("scripts.sync_groundwater.urlopen")
+    def test_prepares_html_dashboard_layout(self, mock_urlopen):
+        template = {
+            "configuration": {
+                "widgets": {
+                    "card": {"typeFullFqn": "system.cards.value_card", "config": {"datasources": [{"entityAliasId": "old"}]}},
+                    "chart": {"typeFullFqn": "system.time_series_chart", "config": {"datasources": [{"entityAliasId": "old"}]}},
+                    "table": {"typeFullFqn": "system.cards.timeseries_table", "config": {"datasources": [{"entityAliasId": "old"}]}},
+                    "map": {"typeFullFqn": "system.map", "config": {}},
+                },
+                "states": {},
+                "entityAliases": {},
+            }
+        }
+
+        prepare_html_template(template, "Grundwasser_Berlin_Nachbau", "device-123")
+
+        configuration = template["configuration"]
+        layout = configuration["states"]["default"]["layouts"]["main"]["widgets"]
+        self.assertEqual(layout["card"]["col"], 0)
+        self.assertEqual(layout["chart"]["col"], 6)
+        self.assertEqual(layout["table"]["col"], 0)
+        self.assertEqual(layout["map"]["col"], 14)
+        alias = configuration["entityAliases"]["801f4fc4-2f67-4103-90b2-5962a821cec3"]
+        self.assertEqual(alias["filter"]["singleEntity"]["id"], "device-123")
 
 
 if __name__ == "__main__":

@@ -111,3 +111,14 @@ jobs:
           THINGSBOARD_API_KEY: ${{ secrets.THINGSBOARD_API_KEY }}
           THINGSBOARD_NEW_DASHBOARD_TITLE: ${{ inputs.dashboard_title }}
         run: python scripts/sync_groundwater.py build-dashboard groundwater-sync-state.json groundwater-data.json measurement-series.json
+
+      - name: Publish new dashboard link
+        if: ${{ inputs.build_dashboard == true }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add thingsboard-dashboard.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish built ThingsBoard dashboard link"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi

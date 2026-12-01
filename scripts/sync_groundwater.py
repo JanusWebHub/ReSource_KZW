@@ -439,7 +439,7 @@ def sync_dashboard(endpoint, api_key, dashboard_path, expected_dashboard_id):
     return result
 
 
-def build_dashboard(endpoint, api_key, template_path, dashboard_title="Grundwasser_Berlin"):
+def build_dashboard(endpoint, api_key, template_path, dashboard_title="Grundwasser_Berlin", link_path="thingsboard-dashboard.json"):
     path = Path(template_path)
     try:
         template = json.loads(path.read_text(encoding="utf-8"))
@@ -513,6 +513,7 @@ def build_dashboard(endpoint, api_key, template_path, dashboard_title="Grundwass
     if not created_id:
         raise RuntimeError("ThingsBoard did not return a dashboard ID")
 
+    prepare_html_template(template, dashboard_title, "c1a4ed80-e1ce-11f1-abc4-373280129aee")
     template["id"] = {"entityType": "DASHBOARD", "id": created_id}
     template["title"] = dashboard_title
     template["name"] = dashboard_title
@@ -534,7 +535,95 @@ def build_dashboard(endpoint, api_key, template_path, dashboard_title="Grundwass
         raise RuntimeError(f"Could not reach ThingsBoard dashboard API ({type(error.reason).__name__})") from None
 
     print(f"Dashboard built: {dashboard_title} ({created_id})")
+
+    if link_path is not None:
+        save_json(Path(link_path), {
+            "dashboard_id": created_id,
+            "dashboard_title": dashboard_title,
+            "dashboard_url": f"{endpoint}/dashboards/all/{created_id}",
+            "device_id": "c1a4ed80-e1ce-11f1-abc4-373280129aee",
+            "device_name": "Messstelle 1 (Reinickendorf)",
+            "telemetry_key": "groundwater_level",
+            "unit": "m ü. NHN",
+        })
     return result
+
+
+def prepare_html_template(template, dashboard_title, device_id):
+    configuration = template.setdefault("configuration", {})
+    configuration["entityAliases"] = {
+        "801f4fc4-2f67-4103-90b2-5962a821cec3": {
+            "id": "801f4fc4-2f67-4103-90b2-5962a821cec3",
+            "alias": "Messstelle 1",
+            "filter": {
+                "resolveMultiple": False,
+                "singleEntity": {"entityType": "DEVICE", "id": device_id},
+                "type": "singleEntity",
+            },
+        }
+    }
+    configuration["filters"] = {}
+
+    widgets = configuration.setdefault("widgets", {})
+    layout_widgets = {}
+    for widget_id, widget in widgets.items():
+        fqn = widget.get("typeFullFqn", "")
+        config = widget.setdefault("config", {})
+        for datasource in config.get("datasources", []):
+            datasource["deviceId"] = device_id
+            datasource["entityAliasId"] = "801f4fc4-2f67-4103-90b2-5962a821cec3"
+
+        if fqn == "system.cards.value_card":
+            config["title"] = "Neuester Messwert"
+            config["units"] = "m ü. NHN"
+            config["decimals"] = 2
+            settings = config.setdefault("settings", {})
+            settings["showLabel"] = True
+            settings["showDate"] = True
+            settings["showIcon"] = True
+            layout_widgets[widget_id] = {"sizeX": 6, "sizeY": 6, "mobileHeight": None, "row": 0, "col": 0}
+        elif fqn == "system.time_series_chart":
+            config["title"] = "Grundwasserstand – Zeitreihe"
+            for datasource in config.get("datasources", []):
+                datasource["deviceId"] = device_id
+            layout_widgets[widget_id] = {"sizeX": 18, "sizeY": 6, "mobileHeight": None, "row": 0, "col": 6}
+        elif fqn == "system.cards.timeseries_table":
+            config["title"] = "Messwerttabelle"
+            for datasource in config.get("datasources", []):
+                datasource["deviceId"] = device_id
+            layout_widgets[widget_id] = {"sizeX": 14, "sizeY": 8, "mobileHeight": None, "row": 6, "col": 0}
+        elif fqn == "system.map":
+            config["title"] = "Messstellenkarte Berlin"
+            layout_widgets[widget_id] = {"sizeX": 10, "sizeY": 8, "mobileHeight": None, "row": 6, "col": 14}
+
+    if layout_widgets:
+        configuration.setdefault("states", {}).setdefault("default", {})
+        default_state = configuration["states"]["default"]
+        default_state["name"] = dashboard_title
+        default_state["root"] = True
+        default_state["layouts"] = {
+            "main": {
+                "widgets": layout_widgets,
+                "gridSettings": {
+                    "layoutType": "default",
+                    "backgroundColor": "#eeeeee",
+                    "columns": 24,
+                    "margin": 10,
+                    "outerMargin": True,
+                    "backgroundSizeMode": "100%",
+                },
+            }
+        }
+
+    configuration["settings"] = {
+        "showTitle": False,
+        "showDashboardsSelect": True,
+        "showEntitiesSelect": True,
+        "showDashboardTimewindow": True,
+        "showDashboardExport": True,
+        "toolbarAlwaysOpen": True,
+    }
+    return template
 
 
 def save_history(data_path, series_data):
