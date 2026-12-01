@@ -518,7 +518,19 @@ def build_dashboard(endpoint, api_key, template_path, dashboard_title="Grundwass
 
         created_id = created.get("id", {}).get("id")
 
-    prepare_html_template(template, dashboard_title, "c1a4ed80-e1ce-11f1-abc4-373280129aee")
+    reinickendorf_matches = find_device(endpoint, api_key, "Reinickendorf")
+    exact_devices = [
+        item for item in reinickendorf_matches
+        if item["name"].lower() == "messstelle 1 (reinickendorf)"
+    ]
+    if len(exact_devices) != 1:
+        raise RuntimeError(
+            "Could not confirm exactly one Messstelle 1 (Reinickendorf) device for dashboard build"
+        )
+
+    device_id = exact_devices[0]["id"]
+    prepare_html_template(template, dashboard_title, device_id)
+
     template["id"] = {"entityType": "DASHBOARD", "id": created_id}
     template["title"] = dashboard_title
     template["name"] = dashboard_title
@@ -556,7 +568,7 @@ def build_dashboard(endpoint, api_key, template_path, dashboard_title="Grundwass
             "dashboard_id": created_id,
             "dashboard_title": dashboard_title,
             "dashboard_url": f"{endpoint}/dashboards/all/{created_id}",
-            "device_id": "c1a4ed80-e1ce-11f1-abc4-373280129aee",
+            "device_id": device_id,
             "device_name": "Messstelle 1 (Reinickendorf)",
             "telemetry_key": "groundwater_level",
             "unit": "m ü. NHN",

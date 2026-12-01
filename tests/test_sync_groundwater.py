@@ -324,8 +324,9 @@ class ParseMeasurementsTests(unittest.TestCase):
         self.assertEqual(request.full_url, "https://eu.thingsboard.cloud/api/dashboard")
         self.assertEqual(request.headers["X-authorization"], "ApiKey secret-api-key")
 
+    @patch("scripts.sync_groundwater.find_device")
     @patch("scripts.sync_groundwater.urlopen")
-    def test_builds_dashboard_from_template(self, mock_urlopen):
+    def test_builds_dashboard_from_template(self, mock_urlopen, mock_find_device):
         lookup_response = Mock(status=200, read=Mock(return_value=b'{"data":[]}'))
         create_response = Mock(status=200, read=Mock(return_value=b'{"title":"Grundwasser_Berlin_Nachbau","id":{"id":"new-dashboard-123"}}'))
         sync_response = Mock(status=200, read=Mock(return_value=b'{"title":"Grundwasser_Berlin_Nachbau","id":{"id":"new-dashboard-123"}}'))
@@ -334,6 +335,8 @@ class ParseMeasurementsTests(unittest.TestCase):
             Mock(__enter__=Mock(return_value=create_response), __exit__=Mock(return_value=False)),
             Mock(__enter__=Mock(return_value=sync_response), __exit__=Mock(return_value=False)),
         ]
+
+        mock_find_device.return_value = [{"name":"Messstelle 1 (Reinickendorf)","id":"new-device-123"}]
 
         with TemporaryDirectory() as directory:
             dashboard_path = Path(directory) / "dashboard.json"
@@ -367,6 +370,8 @@ class ParseMeasurementsTests(unittest.TestCase):
         self.assertNotIn("tenantId", second_payload)
         self.assertNotIn("ownerId", second_payload)
         self.assertNotIn("version", second_payload)
+        alias = second_payload["configuration"]["entityAliases"]["801f4fc4-2f67-4103-90b2-5962a821cec3"]
+        self.assertEqual(alias["filter"]["singleEntity"]["id"], "new-device-123")
 
     @patch("scripts.sync_groundwater.urlopen")
     def test_prepares_html_dashboard_layout(self, mock_urlopen):
