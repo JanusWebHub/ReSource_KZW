@@ -393,6 +393,8 @@ class ParseMeasurementsTests(unittest.TestCase):
         self.assertEqual(layout["map"]["col"], 14)
         alias = configuration["entityAliases"]["801f4fc4-2f67-4103-90b2-5962a821cec3"]
         self.assertEqual(alias["filter"]["singleEntity"]["id"], "device-123")
+        self.assertEqual(configuration["timewindow"]["history"]["timewindowMs"], 31536000000 * 73)
+        self.assertEqual(template["configuration"]["widgets"]["chart"]["config"]["timewindow"]["aggregation"]["type"], "NONE")
 
 
 if __name__ == "__main__":

@@ -592,20 +592,47 @@ def prepare_html_template(template, dashboard_title, device_id):
             config["title"] = "Neuester Messwert"
             config["units"] = "m ü. NHN"
             config["decimals"] = 2
-            settings = config.setdefault("settings", {})
-            settings["showLabel"] = True
-            settings["showDate"] = True
-            settings["showIcon"] = True
+            config["latestDataKeys"] = [{
+                "name": "groundwater_level",
+                "type": "timeseries",
+                "label": "Grundwasserstand",
+                "color": "#2196f3",
+                "settings": {},
+            }]
             layout_widgets[widget_id] = {"sizeX": 6, "sizeY": 6, "mobileHeight": None, "row": 0, "col": 0}
         elif fqn == "system.time_series_chart":
             config["title"] = "Grundwasserstand – Zeitreihe"
+            config["useDashboardTimewindow"] = True
+            config["timewindow"] = {
+                "selectedTab": 1,
+                "history": {
+                    "historyType": 0,
+                    "interval": 864000000,
+                    "timewindowMs": 31536000000 * 73,
+                },
+                "aggregation": {"type": "NONE", "limit": 50000},
+            }
             for datasource in config.get("datasources", []):
                 datasource["deviceId"] = device_id
             layout_widgets[widget_id] = {"sizeX": 18, "sizeY": 6, "mobileHeight": None, "row": 0, "col": 6}
         elif fqn == "system.cards.timeseries_table":
             config["title"] = "Messwerttabelle"
+            config["useDashboardTimewindow"] = True
+            config["timewindow"] = {
+                "selectedTab": 1,
+                "history": {
+                    "historyType": 0,
+                    "interval": 864000000,
+                    "timewindowMs": 31536000000 * 73,
+                },
+                "aggregation": {"type": "NONE", "limit": 50000},
+            }
             for datasource in config.get("datasources", []):
                 datasource["deviceId"] = device_id
+                datasource["dataKeys"] = [
+                    key for key in datasource.get("dataKeys", [])
+                    if key.get("name") == "groundwater_level"
+                ]
             layout_widgets[widget_id] = {"sizeX": 14, "sizeY": 8, "mobileHeight": None, "row": 6, "col": 0}
         elif fqn == "system.map":
             config["title"] = "Messstellenkarte Berlin"
@@ -630,6 +657,15 @@ def prepare_html_template(template, dashboard_title, device_id):
             }
         }
 
+    configuration["timewindow"] = {
+        "selectedTab": 1,
+        "history": {
+            "historyType": 0,
+            "interval": 864000000,
+            "timewindowMs": 31536000000 * 73,
+        },
+        "aggregation": {"type": "NONE", "limit": 50000},
+    }
     configuration["settings"] = {
         "showTitle": False,
         "showDashboardsSelect": True,
