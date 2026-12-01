@@ -454,8 +454,12 @@ def build_dashboard(endpoint, api_key, template_path, dashboard_title="Grundwass
     if not endpoint.startswith(("https://", "http://")):
         raise RuntimeError("THINGSBOARD_URL is missing or invalid")
     existing = find_dashboards(endpoint, api_key, dashboard_title)
-    if any(item["title"].lower() == dashboard_title.lower() for item in existing):
-        raise RuntimeError(f"Refusing to build duplicate dashboard title: {dashboard_title}")
+    exact_dashboard = next(
+        (item for item in existing if item["title"].lower() == dashboard_title.lower()),
+        None,
+    )
+    if exact_dashboard:
+        print(f"Using existing dashboard shell: {dashboard_title} ({exact_dashboard['id']})")
 
     shell = {
         "title": dashboard_title,
@@ -493,34 +497,45 @@ def build_dashboard(endpoint, api_key, template_path, dashboard_title="Grundwass
         "Content-Type": "application/json",
         "X-Authorization": f"ApiKey {api_key}",
     }
-    create_request = Request(
-        f"{endpoint}/api/dashboard",
-        data=json.dumps(shell, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
-        headers=headers,
-        method="POST",
-    )
-    try:
-        with urlopen(create_request, timeout=REQUEST_TIMEOUT) as response:
-            if not 200 <= response.status < 300:
-                raise RuntimeError(f"ThingsBoard dashboard creation returned HTTP {response.status}")
-            created = json.loads(response.read().decode("utf-8"))
-    except HTTPError as error:
-        raise RuntimeError(f"ThingsBoard dashboard creation failed with HTTP {error.code}") from None
-    except URLError as error:
-        raise RuntimeError(f"Could not reach ThingsBoard dashboard API ({type(error.reason).__name__})") from None
+    if exact_dashboard:
+        created_id = exact_dashboard["id"]
+    else:
+        create_request = Request(
+            f"{endpoint}/api/dashboard",
+            data=json.dumps(shell, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urlopen(create_request, timeout=REQUEST_TIMEOUT) as response:
+                if not 200 <= response.status < 300:
+                    raise RuntimeError(f"ThingsBoard dashboard creation returned HTTP {response.status}")
+                created = json.loads(response.read().decode("utf-8"))
+        except HTTPError as error:
+            raise RuntimeError(f"ThingsBoard dashboard creation failed with HTTP {error.code}") from None
+        except URLError as error:
+            raise RuntimeError(f"Could not reach ThingsBoard dashboard API ({type(error.reason).__name__})") from None
 
-    created_id = created.get("id", {}).get("id")
-    if not created_id:
-        raise RuntimeError("ThingsBoard did not return a dashboard ID")
+        created_id = created.get("id", {}).get("id")
 
     prepare_html_template(template, dashboard_title, "c1a4ed80-e1ce-11f1-abc4-373280129aee")
     template["id"] = {"entityType": "DASHBOARD", "id": created_id}
     template["title"] = dashboard_title
     template["name"] = dashboard_title
 
+    template_payload = {
+        "id": {"entityType": "DASHBOARD", "id": created_id},
+        "title": dashboard_title,
+        "name": dashboard_title,
+        "configuration": template.get("configuration", {}),
+        "image": template.get("image"),
+        "mobileHide": template.get("mobileHide", False),
+        "mobileOrder": template.get("mobileOrder"),
+    }
+
     sync_request = Request(
         f"{endpoint}/api/dashboard",
-        data=json.dumps(template, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+        data=json.dumps(template_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
         headers=headers,
         method="POST",
     )

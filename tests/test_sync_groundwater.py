@@ -338,6 +338,9 @@ class ParseMeasurementsTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             dashboard_path = Path(directory) / "dashboard.json"
             dashboard_path.write_text(json.dumps({
+                "tenantId": {"id": "tenant-read-only"},
+                "ownerId": {"id": "owner-read-only"},
+                "version": 17,
                 "configuration": {
                     "widgets": {},
                     "states": {},
@@ -361,6 +364,9 @@ class ParseMeasurementsTests(unittest.TestCase):
         second_payload = json.loads(sync_request.data)
         self.assertEqual(first_payload["configuration"]["widgets"], {})
         self.assertEqual(second_payload["id"]["id"], "new-dashboard-123")
+        self.assertNotIn("tenantId", second_payload)
+        self.assertNotIn("ownerId", second_payload)
+        self.assertNotIn("version", second_payload)
 
     @patch("scripts.sync_groundwater.urlopen")
     def test_prepares_html_dashboard_layout(self, mock_urlopen):
